@@ -1,0 +1,23 @@
+# Python bytecode and test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local environments and tool caches
+.venv/
+venv/
+ENV/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+
+# Build and install artifacts
+build/
+dist/
+*.egg-info/
+
+# Generated output from the legacy scripts
+*_Result/
