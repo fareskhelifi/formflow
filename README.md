@@ -1,6 +1,6 @@
 # FormFlow
 
-FormFlow is being developed as a configurable, testable pipeline for extracting structured answers from scanned feedback questionnaires. The current package is only a project foundation; configurable extraction, recognition, calibration, and export are not implemented yet.
+FormFlow is being developed as a configurable, testable pipeline for extracting structured answers from scanned feedback questionnaires. It currently provides versioned YAML template loading and validation; image rendering, alignment, recognition, calibration, and export are not implemented yet.
 
 ## Environment setup
 
@@ -19,7 +19,7 @@ Run this command in case there is an execution policy error:
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-The install is editable so Python imports the package from `src/formflow`. The `test` extra installs pytest. The package has no runtime dependencies at this stage. The legacy scripts have their own historical dependency list in `old-impl/requirements.txt` and are not imported by the new package.
+The install is editable so Python imports the package from `src/formflow`. PyYAML is the only runtime dependency and parses template files safely; the `test` extra installs pytest. The legacy scripts have their own historical dependency list in `old-impl/requirements.txt` and are not imported by the new package.
 
 ## Project structure
 
@@ -28,22 +28,47 @@ formflow/
 ├── AGENTS.md                 # Project mission, architecture, and phase gates
 ├── README.md
 ├── pyproject.toml            # Package metadata and pytest configuration
+├── configs/templates/        # Example versioned YAML template
+├── docs/                     # Template authoring documentation
 ├── old-impl/                 # Preserved 2024 extraction scripts and legacy notes
 ├── src/
 │   └── formflow/
-│       └── __init__.py       # Importable package foundation
+│       ├── config/            # Typed models, loader, and schema validation
+│       └── validation/        # Structured result/status model
 └── tests/
-    └── test_package.py       # Package import/version smoke test
+    ├── test_package.py       # Package import/version smoke test
+    └── unit/                  # Template validation tests
 ```
 
-The package uses a `src/` layout. Future modules should be added when their phase begins; this foundation intentionally contains no placeholder recognition, document, configuration, or GUI modules.
+The package uses a `src/` layout. Recognition, rendering, registration, and GUI modules remain out of scope until their phases begin.
 
 ## Running tests
 
 With the virtual environment active and the test extra installed:
 
 ```powershell
+# Run all tests
 python -m pytest
+
+# Show every individual test execution
+python -m pytest -v
+
+# Run only this test file
+python -m pytest tests/unit/test_template_validation.py -v
+
+# Run only the parameterized test, -k match test name with keyword
+python -m pytest tests/unit/test_template_validation.py -k invalid_templates -v
+
+# Execute specific test by id
+python -m pytest tests/unit/test_template_validation.py::test_invalid_templates_raise_actionable_errors[duplicate-question-id]
+
+# Run only one test by name  
+# -v for verbose -> Displays each test name and its result (PASSED/FAILED).
+# -s -> Displays print() output directly in the terminal.
+python -m pytest tests/unit/test_template_validation.py::test_unknown_fields_are_rejected -v -s
+
+#discover which tests are discovered by pytest 
+python -m pytest --collect-only
 ```
 
 ## Legacy implementation
