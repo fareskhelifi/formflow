@@ -1,6 +1,6 @@
 # FormFlow
 
-FormFlow is being developed as a configurable, testable pipeline for extracting structured answers from scanned feedback questionnaires. It currently provides versioned YAML template loading and validation; image rendering, alignment, recognition, calibration, and export are not implemented yet.
+FormFlow is being developed as a configurable, testable pipeline for extracting structured answers from scanned feedback questionnaires. It currently provides versioned YAML template loading and validation, plus PDF rendering and image diagnostics; alignment, recognition, calibration, and export are not implemented yet.
 
 ## Environment setup
 
@@ -19,7 +19,7 @@ Run this command in case there is an execution policy error:
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-The install is editable so Python imports the package from `src/formflow`. PyYAML is the only runtime dependency and parses template files safely; the `test` extra installs pytest. The legacy scripts have their own historical dependency list in `old-impl/requirements.txt` and are not imported by the new package.
+The install is editable so Python imports the package from `src/formflow`. Runtime dependencies are PyYAML for safe template parsing, PyMuPDF for PDF rendering, and Pillow for image representation and diagnostics. The `test` extra installs pytest. The legacy scripts have their own historical dependency list in `old-impl/requirements.txt` and are not imported by the new package.
 
 ## Project structure
 
@@ -28,19 +28,23 @@ formflow/
 ├── AGENTS.md                 # Project mission, architecture, and phase gates
 ├── README.md
 ├── pyproject.toml            # Package metadata and pytest configuration
-├── configs/templates/        # Example versioned YAML template
+├── configs/templates/        # Example YAML template and real sample PDF
 ├── docs/                     # Template authoring documentation
 ├── old-impl/                 # Preserved 2024 extraction scripts and legacy notes
+├── results/                  # Local output from end-to-end PDF tests (Git-ignored)
 ├── src/
 │   └── formflow/
 │       ├── config/            # Typed models, loader, and schema validation
+│       ├── document/          # PDF rendering, diagnostics, and artifact writing
 │       └── validation/        # Structured result/status model
 └── tests/
     ├── test_package.py       # Package import/version smoke test
-    └── unit/                  # Template validation tests
+    ├── unit/                  # Configuration, diagnostic, and rendering tests
+    ├── integration/           # Synthetic PDF rendering workflow tests
+    └── e2e/                   # Real sample PDF workflow tests
 ```
 
-The package uses a `src/` layout. Recognition, rendering, registration, and GUI modules remain out of scope until their phases begin.
+The package uses a `src/` layout. Preprocessing, registration, recognition, calibration, and GUI modules remain out of scope until their phases begin.
 
 ## Running tests
 
@@ -59,8 +63,8 @@ python -m pytest tests/unit/test_template_validation.py -v
 # Run only the parameterized test, -k match test name with keyword
 python -m pytest tests/unit/test_template_validation.py -k invalid_templates -v
 
-# Execute specific test by id
-python -m pytest tests/unit/test_template_validation.py::test_invalid_templates_raise_actionable_errors[duplicate-question-id]
+# Run the real sample PDF end-to-end rendering test
+python -m pytest tests/e2e/test_sample_form_pdf.py -v
 
 # Run only one test by name  
 # -v for verbose -> Displays each test name and its result (PASSED/FAILED).
@@ -70,6 +74,8 @@ python -m pytest tests/unit/test_template_validation.py::test_unknown_fields_are
 #discover which tests are discovered by pytest 
 python -m pytest --collect-only
 ```
+
+Integration tests create temporary, deterministic PDF files. The end-to-end test renders each PDF in `configs/templates/` and writes PNGs plus diagnostics JSON into its own descriptive, Git-ignored `results/` folder. Reruns replace only artifacts listed in that test's previous report. See [PDF rendering and diagnostics](docs/pdf-rendering.md) for details.
 
 ## Legacy implementation
 

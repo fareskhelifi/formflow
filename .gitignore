@@ -21,3 +21,7 @@ dist/
 
 # Generated output from the legacy scripts
 *_Result/
+
+# Rendered outputs from end-to-end tests
+results/*
+!results/.gitkeep
