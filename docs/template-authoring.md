@@ -1,6 +1,100 @@
 # Template authoring
 
-Templates use YAML schema version `1.1`. The questionnaire example is [`configs/templates/example_feedback.yaml`](../configs/templates/example_feedback.yaml); the blank registration reference is [`configs/templates/reference_form.yaml`](../configs/templates/reference_form.yaml). Load one with `formflow.config.load_template(path)`; invalid input raises `TemplateValidationError` with a field path and reason.
+FormFlow reads YAML schemas `1.1` and `1.2`. Both the [illustrative questionnaire](../configs/templates/example_feedback.yaml)
+and [blank registration reference](../configs/templates/reference_form.yaml) use `1.1`.
+Use `formflow.config.load_template(path)` to validate either schema. Invalid input
+raises `TemplateValidationError` with a field path and reason.
+
+## Calibration and extraction readiness
+
+| Schema and state | Registration and editing | Extraction readiness |
+| --- | --- | --- |
+| `1.1` | Supported, including marker-only templates | Requires a reviewed `1.2` copy |
+| `1.2` draft | Supported | Requires confirmation |
+| `1.2` confirmed | Supported | Requires an unchanged fingerprint and usable question and option bounds |
+
+Schema `1.2` requires a `calibration` mapping under `template`. A draft includes
+the following fields.
+
+```yaml
+schema_version: "1.2"
+template:
+  calibration:
+    status: draft
+    source_rendering_dpi: 150
+  # Include id, version, page, registration and questions as usual.
+```
+
+`source_rendering_dpi` is the positive integer DPI used to render the calibration
+PDF. For the gray 8 mm scan, use 150 DPI while retaining the template's
+`page.rendering_dpi` of 300 and canonical dimensions of 2480 × 3508.
+Both schemas allow `questions: []` for registration. Draft questions still
+have to pass all schema checks.
+
+### Save and reopen a draft
+
+Run this example from the repository root with a fresh destination. The
+marker-only source stays unchanged.
+
+```python
+from formflow.config import create_calibration_draft, load_template, open_template, save_template
+
+source = load_template("configs/templates/gradimenti_pratica_2024_gray_8mm.yaml")
+draft = create_calibration_draft(source, source_rendering_dpi=150)
+path = "results/working-template.yaml"
+save_template(draft, path)
+opened = open_template(path)
+```
+
+`create_calibration_draft` returns a new immutable model and clears any prior
+confirmation. Start a fresh draft when editing an existing confirmed layout.
+The files in `results/` are for local testing. Save reviewed reusable templates
+separately under `configs/templates/`.
+
+### Confirm a reviewed layout
+
+Once the draft has valid questions, review the canonical page and each
+response region against the actual form. For a reviewed one-page draft,
+the confirmation step is as follows.
+
+```python
+from formflow.config import confirm_calibration, validate_extraction_readiness
+
+opened = open_template(path)
+confirmed = confirm_calibration(opened.template, reviewed_pages=[0])
+validate_extraction_readiness(confirmed)
+updated = save_template(confirmed, path, overwrite=True, original=opened)
+```
+
+Confirmation requires at least one question and explicit review of every
+zero-based page, including any intentionally empty pages. It checks every
+question and option for nonempty pixel bounds at canonical resolution.
+It sets `status: confirmed` and adds `layout_fingerprint`, a lowercase SHA-256
+digest of the validated configuration excluding status and the fingerprint
+itself. The page count is covered. Individual review actions are not logged.
+
+Call `validate_extraction_readiness(template)` before processing. It rechecks
+the schema, pixel bounds and fingerprint. A structurally valid manual edit can
+still be opened, but an outdated confirmation raises `ExtractionReadinessError`
+during readiness validation or saving. Create a draft and review it again.
+Formatting and mapping key order do not affect confirmation. Changes to
+question order, metadata, DPI, marker placement or regions require fresh review.
+The fingerprint detects accidental changes. Human review remains essential
+for finding missing questions and checking that the layout matches the PDF.
+
+### File safety
+
+`serialize_template` produces YAML text and preserves numeric precision.
+`save_template` stages it beside the destination, reloads it through the real
+schema validator, compares the model and checks readiness for confirmed layouts.
+The writer regenerates formatting and omits comments and derived marker regions.
+New files use exclusive publication, which requires hard-link support on POSIX.
+
+Replacement needs both `overwrite=True` and the matching snapshot from
+`open_template` or the previous successful save. External edits, even a comment
+change, invalidate the snapshot. On `TemplateConflictError`, reopen the file
+and reconcile changes. A revision check runs immediately before replacement.
+There is no file lock between that check and replacement, so use one editor per file.
 
 ## Coordinate and page rules
 
@@ -32,7 +126,7 @@ and crops that collapse after rounding raise `ValueError`. No edges are clipped.
 ## Question definitions
 
 - `scale` uses exactly six ordered values, `1` through `6`, each with an explicit option region, and requires `selection: single`.
-- `multiple_choice` defines at least two options by unique string `id`, each with an explicit region. Set `selection` to `single` or `multiple`.
+- `multiple_choice` defines at least two options by unique string `id`, each with an explicit region. Schema `1.1` requires `selection: multiple`. Schema `1.2` accepts `single` or `multiple`.
 - `handwritten` defines a region and recognition `language` and `engine` labels. The engine label is configuration only; OCR is not implemented in this phase.
 - Optional checkbox recognition scores are bounded from `0` to `1`. `max_unselected_score` must be lower than `min_selected_score`. These settings require calibration on representative scans and are not universal thresholds.
 

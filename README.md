@@ -35,14 +35,14 @@ formflow/
 ├── src/
 │   └── formflow/
 │       ├── artifacts/         # Shared staging, publication, and cleanup
-│       ├── config/            # Typed models, loader, and schema validation
+│       ├── config/            # Template validation, readiness, and safe YAML persistence
 │       ├── document/          # PDF rendering, ArUco registration, diagnostics, and artifacts
 │       ├── regions/           # Canonical coordinate conversions and crop bounds
 │       └── validation/        # Structured result/status model
 └── tests/
     ├── test_package.py       # Package import/version smoke test
     ├── unit/                  # Configuration, geometry, registration, and artifact tests
-    ├── integration/           # Synthetic PDF rendering workflow tests
+    ├── integration/           # PDF workflows and calibrated YAML round trips
     ├── e2e/                   # Real sample and reference form PDF workflow tests
     └── fixtures/scans/        # Place the 300 DPI physical reference scan here
 ```
@@ -52,6 +52,14 @@ rounding and crop conventions. See [diagnostic artifact storage](docs/artifact-l
 for safe reruns and retention of review evidence.
 
 The package uses a `src/` layout. Preprocessing, recognition, calibration, and GUI modules remain out of scope. The blank marker reference form is defined by `configs/templates/reference_form.yaml`; its editable DOCX and print-ready PDF are in the same folder. Four 10 mm black ArUco markers sit 8 mm from the page edges, using `DICT_4X4_50` and IDs 10–13. The smaller 8 mm gray (#606060) candidate keeps the same corner placement and IDs: see `reference_form_v1_gray_8mm.pdf`, `Gradimenti_pratica_2024_marked_gray_8mm.docx`, and `gradimenti_pratica_2024_gray_8mm.yaml`. Both supplied scans (150 DPI and 300 DPI) retain all four configured IDs when rendered at 150 DPI. The 150 DPI sample also passes canonical alignment with a maximum marker reprojection error below the template's 4 px limit. This validates the sample geometry, not curved-page correction or broad scanner variability. The original `Gradimenti_pratica_2024_MODIFICATO.docx` is preserved. See [registration design and diagnostics](docs/registration.md) and [the print and scan instructions](docs/template-authoring.md#printable-fiducial-reference).
+
+## Template configuration
+
+Schema `1.1` remains available for registration. Schema `1.2` adds drafts,
+explicit confirmation and layout change detection. The [template authoring guide](docs/template-authoring.md#calibration-and-extraction-readiness)
+explains how to create a draft, check extraction readiness and replace an
+opened configuration safely. The example questionnaire uses illustrative
+coordinates. The real scan still needs visual calibration.
 
 ## Running tests
 

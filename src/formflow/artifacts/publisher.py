@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
+from formflow._files import publish_new
+
 
 @dataclass(frozen=True)
 class ArtifactPublisher:
@@ -46,7 +48,7 @@ class ArtifactPublisher:
                 if name in owned:
                     os.replace(stage / name, destination / name)
                 else:
-                    _publish_new(stage / name, destination / name)
+                    publish_new(stage / name, destination / name)
 
         for name in owned.difference(names):
             (destination / name).unlink(missing_ok=True)
@@ -113,11 +115,3 @@ class ArtifactPublisher:
 
 def _is_filename(name: str) -> bool:
     return bool(name) and name != ".." and PureWindowsPath(name).name == name and ":" not in name
-
-
-def _publish_new(staged: Path, target: Path) -> None:
-    # Windows rename refuses an existing target. POSIX rename would replace it.
-    if os.name == "nt":
-        os.rename(staged, target)
-    else:
-        os.link(staged, target)

@@ -20,6 +20,22 @@ class SelectionMode(str, Enum):
     MULTIPLE = "multiple"
 
 
+class CalibrationStatus(str, Enum):
+    """Review state of a schema 1.2 layout."""
+
+    DRAFT = "draft"
+    CONFIRMED = "confirmed"
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """Source render resolution and evidence of explicit layout confirmation."""
+
+    status: CalibrationStatus
+    source_rendering_dpi: int
+    layout_fingerprint: str | None = None
+
+
 @dataclass(frozen=True)
 class Region:
     """Normalized top-left-origin rectangle on a canonical page."""
@@ -119,3 +135,4 @@ class Template:
     page: PageDefinition
     registration: RegistrationSettings
     questions: tuple[Question, ...]
+    calibration: Calibration | None = None

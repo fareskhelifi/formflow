@@ -7,7 +7,10 @@ import pytest
 import yaml
 
 from formflow.config import (
+    Calibration,
+    CalibrationStatus,
     QuestionType,
+    SelectionMode,
     TemplateValidationError,
     load_template,
     parse_template,
@@ -27,10 +30,54 @@ def test_example_yaml_loads_into_typed_models() -> None:
     template = load_template(EXAMPLE_PATH)
 
     assert template.schema_version == "1.1"
+    assert template.calibration is None
     assert template.page.page_count == 1
     assert template.questions[0].type is QuestionType.SCALE
     assert [option.value for option in template.questions[0].options] == [1, 2, 3, 4, 5, 6]
     assert template.questions[1].options[0].region.width == pytest.approx(0.025)
+
+
+@pytest.mark.parametrize("selection", ["single", "multiple"])
+def test_schema_12_supports_both_choice_modes_and_independent_source_dpi(template_data, selection) -> None:
+    template_data["schema_version"] = "1.2"
+    raw = template_data["template"]
+    raw["calibration"] = {"status": "draft", "source_rendering_dpi": 150}
+    raw["questions"][1]["selection"] = selection
+
+    template = parse_template(template_data)
+
+    assert template.calibration == Calibration(CalibrationStatus.DRAFT, 150)
+    assert template.page.rendering_dpi == 300
+    assert template.questions[1].selection is SelectionMode(selection)
+
+
+@pytest.mark.parametrize(("version", "metadata", "message"), [
+    ("1.1", {}, "unknown field.*calibration"),
+    ("1.2", None, "missing required field.*calibration"),
+    ("1.2", {"status": "draft"}, "missing required field.*source_rendering_dpi"),
+    ("1.2", {"status": "done", "source_rendering_dpi": 150}, "calibration.status"),
+    ("1.2", {"status": "draft", "source_rendering_dpi": True}, "calibration.source_rendering_dpi"),
+    ("1.2", {"status": "draft", "source_rendering_dpi": 0}, "calibration.source_rendering_dpi"),
+    ("1.2", {"status": "confirmed", "source_rendering_dpi": 150}, "missing required field 'layout_fingerprint'"),
+    ("1.2", {"status": "confirmed", "source_rendering_dpi": 150, "layout_fingerprint": "bad"}, "SHA-256"),
+    ("1.2", {"status": "draft", "source_rendering_dpi": 150, "layout_fingerprint": "a" * 64}, "remove"),
+    ("1.2", {"status": "draft", "source_rendering_dpi": 150, "extra": 0}, "unknown field.*extra"),
+])
+def test_calibration_fields_are_versioned_and_strict(template_data, version, metadata, message) -> None:
+    template_data["schema_version"] = version
+    if metadata is not None:
+        template_data["template"]["calibration"] = metadata
+    with pytest.raises(TemplateValidationError, match=message):
+        parse_template(template_data)
+
+
+def test_schema_12_still_requires_single_selection_for_scales(template_data) -> None:
+    template_data["schema_version"] = "1.2"
+    raw = template_data["template"]
+    raw["calibration"] = {"status": "draft", "source_rendering_dpi": 150}
+    raw["questions"][0]["selection"] = "multiple"
+    with pytest.raises(TemplateValidationError, match="scale questions require 'single'"):
+        parse_template(template_data)
 
 
 @pytest.mark.parametrize(
