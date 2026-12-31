@@ -61,7 +61,8 @@ class RegionExtractor:
         return PageExtraction(page_index, ExtractionStatus.EXTRACTED, tuple(questions))
 
 
-def _crop(page: Image.Image, region: Region) -> tuple[PixelBounds, Image.Image]:
+def crop_region(page: Image.Image, region: Region) -> tuple[PixelBounds, Image.Image]:
+    """Copy one validated region from a clean canonical page for inspection or extraction."""
     bounds = normalized_to_pixel_bounds(region, page.size)
     left, top, right, bottom = bounds
     image = page.crop(bounds)
@@ -73,14 +74,14 @@ def _crop(page: Image.Image, region: Region) -> tuple[PixelBounds, Image.Image]:
 
 def _extract_option(page: Image.Image, option: Option) -> ExtractedOption:
     try:
-        bounds, image = _crop(page, option.region)
+        bounds, image = crop_region(page, option.region)
     except (ValueError, OSError) as error:
         raise ValueError(f"option {option.id!r}: {error}") from error
     return ExtractedOption(option.id, option.value, option.region, bounds, image)
 
 
 def _extract_question(page: Image.Image, question: Question) -> ExtractedQuestion:
-    bounds, image = _crop(page, question.region)
+    bounds, image = crop_region(page, question.region)
     # All normalized coordinates refer to the full page, including each checkbox.
     options = tuple(_extract_option(page, option) for option in question.options)
     return ExtractedQuestion(question.id, question.type, question.region, bounds, image, options)

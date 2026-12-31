@@ -1,10 +1,11 @@
 """Draw configured regions on a disposable copy of a registered page."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
-from formflow.config.models import QuestionType, Template
+from formflow.config.models import QuestionType, Region, Template
 from formflow.document.registration import RegistrationResult
 from formflow.regions.geometry import PixelBounds, normalized_to_pixel_bounds
 
@@ -21,11 +22,27 @@ _INVALID = "#CF243D"
 _PROTECTED = "#757D89"
 
 
+@dataclass(frozen=True)
+class RegionOutline:
+    """A drawable question or option, independent of calibration completeness."""
+
+    key: RegionKey
+    question_type: QuestionType
+    region: Region
+
+
 class RegionPreviewBuilder:
     """Preview a validated draft or confirmed template without extracting answers."""
 
     def __init__(self, template: Template) -> None:
         self._template = template
+
+    def _outlines(self, page_index: int) -> Iterable[RegionOutline]:
+        for question in self._template.questions:
+            if question.page == page_index:
+                yield RegionOutline((question.id, None), question.type, question.region)
+                for option in question.options:
+                    yield RegionOutline((question.id, option.id), question.type, option.region)
 
     def build(
         self,
@@ -34,6 +51,7 @@ class RegionPreviewBuilder:
         *,
         selected: RegionKey | None = None,
         invalid: Collection[RegionKey] = (),
+        outlines: Iterable[RegionOutline] | None = None,
     ) -> Image.Image:
         """Label one canonical page. Highlight keys are (question ID, optional option ID)."""
         page = self._template.page
@@ -67,14 +85,9 @@ class RegionPreviewBuilder:
             label = option_id if option_id is not None else question_id
             _label(draw, image.size, font, bounds, label, color, option_id is not None)
 
-        for question in self._template.questions:
-            if question.page != page_index:
-                continue
-            bounds = normalized_to_pixel_bounds(question.region, image.size)
-            annotate((question.id, None), bounds, _QUESTION_COLORS[question.type])
-            for option in question.options:
-                bounds = normalized_to_pixel_bounds(option.region, image.size)
-                annotate((question.id, option.id), bounds, _OPTION)
+        for outline in self._outlines(page_index) if outlines is None else outlines:
+            color = _OPTION if outline.key[1] is not None else _QUESTION_COLORS[outline.question_type]
+            annotate(outline.key, normalized_to_pixel_bounds(outline.region, image.size), color)
         return image
 
 

@@ -45,6 +45,13 @@ class Region:
     width: float
     height: float
 
+    def overlaps(self, other: "Region") -> bool:
+        """Return whether two page regions share area, allowing touching edges."""
+        return (
+            self.x < other.x + other.width and other.x < self.x + self.width
+            and self.y < other.y + other.height and other.y < self.y + self.height
+        )
+
     def validate(self) -> None:
         """Check normalized geometry independently of YAML and raster size."""
         for value in (self.x, self.y, self.width, self.height):

@@ -44,7 +44,8 @@ def _check_region(region: Region, size: geometry.PageSize, path: str) -> None:
         raise ExtractionReadinessError(f"{path} at canonical size {size}: {error}") from error
 
 
-def _check_response_regions(template: Template) -> None:
+def validate_response_regions(template: Template) -> None:
+    """Require at least one question and usable canonical bounds for every crop."""
     if not template.questions:
         raise ExtractionReadinessError("template.questions: at least one question is required for extraction")
     size = template.page.canonical_width_px, template.page.canonical_height_px
@@ -65,7 +66,7 @@ def confirm_calibration(draft: Template, *, reviewed_pages: Collection[int]) -> 
         raise ExtractionReadinessError(f"Reviewed pages must be integer indices in 0..{count - 1}")
     if len(set(reviewed_pages)) != count:
         raise ExtractionReadinessError("Review every page, including empty pages, before confirmation")
-    _check_response_regions(draft)
+    validate_response_regions(draft)
     confirmed = replace(
         draft.calibration,
         status=CalibrationStatus.CONFIRMED,
@@ -80,6 +81,6 @@ def validate_extraction_readiness(template: Template) -> None:
     calibration = template.calibration
     if calibration is None or calibration.status is not CalibrationStatus.CONFIRMED:
         raise ExtractionReadinessError("Extraction requires a confirmed schema 1.2 calibration")
-    _check_response_regions(template)
+    validate_response_regions(template)
     if calibration.layout_fingerprint != _layout_fingerprint(template):
         raise ExtractionReadinessError("Layout fingerprint mismatch. Review and reconfirm the edited template.")

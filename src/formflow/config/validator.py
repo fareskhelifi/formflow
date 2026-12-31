@@ -304,7 +304,7 @@ def _check_question_ids(questions: tuple[Question, ...]) -> None:
 def _check_question_region_overlaps(questions: tuple[Question, ...]) -> None:
     for index, current in enumerate(questions):
         for previous in questions[:index]:
-            if current.page == previous.page and _overlaps(current.region, previous.region):
+            if current.page == previous.page and current.region.overlaps(previous.region):
                 raise TemplateValidationError(
                     f"template.questions: regions for {previous.id!r} and {current.id!r} overlap on page {current.page}"
                 )
@@ -316,7 +316,7 @@ def _check_question_regions_avoid_markers(
     for question in questions:
         for marker in registration.markers:
             safe_region = registration.protected_region(marker, page)
-            if _overlaps(question.region, safe_region):
+            if question.region.overlaps(safe_region):
                 raise TemplateValidationError(
                     f"template.questions[{question.id!r}].region overlaps marker {marker.id} "
                     f"or its {registration.quiet_zone_mm:g} mm quiet zone"
@@ -338,7 +338,7 @@ def _marker_region(corner: str, page: PageDefinition, size_mm: float, margin_mm:
 def _check_option_overlaps(options: tuple[Option, ...], question_path: str) -> None:
     for index, current in enumerate(options):
         for previous in options[:index]:
-            if _overlaps(current.region, previous.region):
+            if current.region.overlaps(previous.region):
                 raise TemplateValidationError(
                     f"{question_path}.options: regions for {previous.id!r} and {current.id!r} overlap"
                 )
@@ -349,13 +349,6 @@ def _contains(outer: Region, inner: Region) -> bool:
         inner.x >= outer.x and inner.y >= outer.y
         and inner.x + inner.width <= outer.x + outer.width
         and inner.y + inner.height <= outer.y + outer.height
-    )
-
-
-def _overlaps(first: Region, second: Region) -> bool:
-    return (
-        first.x < second.x + second.width and second.x < first.x + first.width
-        and first.y < second.y + second.height and second.y < first.y + first.height
     )
 
 
