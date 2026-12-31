@@ -49,4 +49,6 @@ covering less than 10% of the source image area. Both return
 
 The E2E workflow also saves the original 150 DPI render and its rendering diagnostics. These outputs are written to a dedicated `results/` folder and replaced on rerun by the test. The supplied 150 DPI scan currently registers with all IDs 10–13 and a maximum reprojection error below the configured 4 px limit. Synthetic tests exercise rotation, scale/translation and perspective transforms, and reject missing, duplicated, unexpected, misoriented, and geometrically invalid markers.
 
-This phase verifies fiducial detection and page alignment only. Question-region cropping and recognition remain out of scope.
+For [in-memory region extraction](region-extraction.md), pass the registration
+result directly to the extractor. Keep the clean canonical image unchanged
+and use the separate overlays for visual inspection.

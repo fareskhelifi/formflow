@@ -1,1 +1,1 @@
-"""Canonical page geometry shared by registration and region consumers."""
+"""Canonical page geometry and in-memory extraction of questions and options."""

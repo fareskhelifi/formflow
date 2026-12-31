@@ -1,6 +1,6 @@
 # FormFlow
 
-FormFlow is being developed as a configurable, testable pipeline for extracting structured answers from scanned feedback questionnaires. It currently provides versioned YAML template loading and validation, PDF rendering and image diagnostics, and ArUco fiducial registration into canonical page coordinates. Recognition, calibration, and export are not implemented yet.
+FormFlow renders scanned feedback questionnaires, aligns pages using ArUco markers, and extracts question and option images in memory from a confirmed YAML template. It supports template validation, safe saving, and registration diagnostics. Interactive calibration, answer recognition, and export are planned for later increments.
 
 ## Environment setup
 
@@ -37,12 +37,12 @@ formflow/
 │       ├── artifacts/         # Shared staging, publication, and cleanup
 │       ├── config/            # Template validation, readiness, and safe YAML persistence
 │       ├── document/          # PDF rendering, ArUco registration, diagnostics, and artifacts
-│       ├── regions/           # Canonical coordinate conversions and crop bounds
+│       ├── regions/           # Canonical geometry and in-memory region extraction
 │       └── validation/        # Structured result/status model
 └── tests/
     ├── test_package.py       # Package import/version smoke test
     ├── unit/                  # Configuration, geometry, registration, and artifact tests
-    ├── integration/           # PDF workflows and calibrated YAML round trips
+    ├── integration/           # PDF workflows, calibrated YAML round trips, and extraction
     ├── e2e/                   # Real sample and reference form PDF workflow tests
     └── fixtures/scans/        # Place the 300 DPI physical reference scan here
 ```
@@ -61,6 +61,14 @@ explains how to create a draft, check extraction readiness and replace an
 opened configuration safely. The example questionnaire uses illustrative
 coordinates. The real scan still needs visual calibration.
 
+## In-memory region extraction
+
+Use the [region extraction guide](docs/region-extraction.md) to pass a successful
+registration result to `RegionExtractor`. It returns independent Pillow images
+for every configured question and option on one page. No artifact writer is required.
+The [two-page integration test](tests/integration/test_region_extraction.py)
+demonstrates the workflow with a synthetic PDF and a confirmed template.
+
 ## Running tests
 
 With the virtual environment active and the test extra installed:
@@ -74,6 +82,9 @@ python -m pytest -v
 
 # Run only this test file
 python -m pytest tests/unit/test_template_validation.py -v
+
+# Test region extraction and the YAML-to-crop round trip
+python -m pytest tests/unit/test_region_extractor.py tests/integration/test_region_extraction.py tests/integration/test_template_persistence.py -v
 
 # Run only the parameterized test, -k match test name with keyword
 python -m pytest tests/unit/test_template_validation.py -k invalid_templates -v

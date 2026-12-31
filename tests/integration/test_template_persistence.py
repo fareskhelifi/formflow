@@ -19,6 +19,8 @@ from formflow.config import (
     serialize_template,
     validate_extraction_readiness,
 )
+from formflow.document import RegistrationResult, RegistrationStatus
+from formflow.regions.extractor import RegionExtractor
 from formflow.regions.geometry import normalized_to_pixel_bounds, pixel_bounds_to_normalized
 
 
@@ -67,6 +69,16 @@ def test_confirm_save_reload_and_recover_exact_canonical_selections(tmp_path: Pa
         crop = page.crop(bounds)
         assert crop.size == (right - left, bottom - top)
         assert crop.getpixel((crop.width - 1, crop.height - 1)) == 0
+
+    registered = RegistrationResult(RegistrationStatus.REGISTERED, (), page)
+    result = RegionExtractor(restored).extract_page(registered, page_index=1)
+    assert result.succeeded
+    extracted, = result.questions
+    assert extracted.pixel_bounds == question_bounds
+    assert extracted.image.tobytes() == page.crop(question_bounds).tobytes()
+    for option, expected in zip(extracted.options, option_bounds, strict=True):
+        assert option.pixel_bounds == expected
+        assert option.image.tobytes() == page.crop(expected).tobytes()
 
 
 def test_edit_requires_explicit_overwrite_and_matching_snapshot(tmp_path: Path) -> None:
