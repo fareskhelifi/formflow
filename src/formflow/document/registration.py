@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import Image
 
 from formflow.config.models import RegistrationSettings, Template
+from formflow.regions.geometry import normalized_to_float_bounds
 
 if TYPE_CHECKING:
     import numpy as np
@@ -200,7 +201,7 @@ class FiducialRegistrar:
         image_area = float(image_width * image_height)
         polygon_area = abs(float(self._cv2.contourArea(polygon)))
         if polygon_area < image_area * 0.1:
-            return "Configured marker centers are too close or collinear to define a page."
+            return "Configured marker centers enclose less than 10% of the source image area."
         return None
 
     def _correspondences(self, corners_by_id: dict[int, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
@@ -210,11 +211,7 @@ class FiducialRegistrar:
         height = self._template.page.canonical_height_px
 
         for marker in self._settings.markers:
-            region = marker.region
-            left = region.x * width
-            top = region.y * height
-            right = (region.x + region.width) * width
-            bottom = (region.y + region.height) * height
+            left, top, right, bottom = normalized_to_float_bounds(marker.region, (width, height))
             source_points.extend(corners_by_id[marker.id])
             canonical_points.extend(((left, top), (right, top), (right, bottom), (left, bottom)))
         return self._np.asarray(source_points, self._np.float32), self._np.asarray(canonical_points, self._np.float32)

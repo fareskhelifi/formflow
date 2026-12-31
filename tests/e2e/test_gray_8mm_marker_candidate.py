@@ -27,6 +27,31 @@ NS = {
 }
 
 
+def test_printed_marker_bounds_match_configured_regions_in_millimeters() -> None:
+    template = load_template(TEMPLATE)
+    expected = {
+        "top_left": (8, 8, 16, 16),
+        "top_right": (194, 8, 202, 16),
+        "bottom_right": (194, 281, 202, 289),
+        "bottom_left": (8, 281, 16, 289),
+    }
+    with fitz.open(REFERENCE_PDF) as pdf:
+        boxes = [
+            tuple(point * 25.4 / 72 for point in info["bbox"])
+            for info in pdf[0].get_image_info()
+        ]
+    assert len(boxes) == 4
+    width, height = template.page.width_mm, template.page.height_mm
+    for marker in template.registration.markers:
+        region = marker.region
+        bounds = (
+            region.x * width, region.y * height,
+            (region.x + region.width) * width, (region.y + region.height) * height,
+        )
+        assert bounds == pytest.approx(expected[marker.corner])
+        assert any(box == pytest.approx(bounds, abs=0.01) for box in boxes)
+
+
 def test_gray_8mm_candidate_decodes_all_configured_ids_at_300_dpi() -> None:
     template = load_template(TEMPLATE)
     registration = template.registration

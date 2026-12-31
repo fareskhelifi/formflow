@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
+from math import isfinite
 
 
 class QuestionType(str, Enum):
@@ -27,6 +28,16 @@ class Region:
     y: float
     width: float
     height: float
+
+    def validate(self) -> None:
+        """Check normalized geometry independently of YAML and raster size."""
+        for value in (self.x, self.y, self.width, self.height):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+                raise ValueError("normalized region coordinates must be finite numbers")
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError("normalized region dimensions must be positive")
+        if not (0 <= self.x < self.x + self.width <= 1 and 0 <= self.y < self.y + self.height <= 1):
+            raise ValueError("normalized region must fit within page bounds [0, 1]")
 
 
 @dataclass(frozen=True)

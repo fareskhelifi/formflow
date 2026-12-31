@@ -119,6 +119,23 @@ def test_marker_positions_are_derived_from_page_size_and_margin(template_data: d
     assert bottom_left.region.x == pytest.approx(20 / 210)
 
 
+def test_quiet_zone_can_reach_paper_edges_without_moving_markers(template_data: dict[str, object]) -> None:
+    template_data["template"]["questions"] = []
+    original = parse_template(template_data)
+    registration = template_data["template"]["registration"]
+    registration["quiet_zone_mm"] = registration["edge_margin_mm"]
+
+    template = parse_template(template_data)
+
+    assert template.registration.markers == original.registration.markers
+    for marker in template.registration.markers:
+        region = marker.region
+        clearance_x = min(region.x, 1 - region.x - region.width) * template.page.width_mm
+        clearance_y = min(region.y, 1 - region.y - region.height) * template.page.height_mm
+        assert clearance_x == pytest.approx(template.registration.quiet_zone_mm)
+        assert clearance_y == pytest.approx(template.registration.quiet_zone_mm)
+
+
 def test_blank_reference_template_can_have_no_questions(template_data: dict[str, object]) -> None:
     template_data["template"]["questions"] = []
 

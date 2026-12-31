@@ -217,9 +217,12 @@ def _parse_region(value: object, path: str) -> Region:
     y = _number(_required(raw, "y", path), f"{path}.y")
     width = _positive_number(_required(raw, "width", path), f"{path}.width")
     height = _positive_number(_required(raw, "height", path), f"{path}.height")
-    if x < 0 or y < 0 or x + width > 1 or y + height > 1:
-        raise TemplateValidationError(f"{path}: normalized region must fit within page bounds [0, 1]")
-    return Region(x, y, width, height)
+    region = Region(x, y, width, height)
+    try:
+        region.validate()
+    except ValueError as error:
+        raise TemplateValidationError(f"{path}: {error}") from error
+    return region
 
 
 def _parse_recognition(value: object, path: str) -> RecognitionSettings | None:
@@ -294,7 +297,7 @@ def _check_question_regions_avoid_markers(
 
 
 def _marker_region(corner: str, page: PageDefinition, size_mm: float, margin_mm: float) -> Region:
-    """Derive a square physical marker's normalized region from its corner."""
+    """Measure from the page edge to the printed marker, excluding its quiet zone."""
     x_mm = margin_mm if corner.endswith("left") else page.width_mm - margin_mm - size_mm
     y_mm = margin_mm if corner.startswith("top") else page.height_mm - margin_mm - size_mm
     return Region(

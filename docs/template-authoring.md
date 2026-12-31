@@ -9,6 +9,26 @@ Templates use YAML schema version `1.1`. The questionnaire example is [`configs/
 - `canonical_width_px` and `canonical_height_px` define the canonical raster dimensions. `rendering_dpi` records the calibration rendering DPI; geometry remains normalized.
 - Top-level question regions on the same page may not overlap. Each option region must fit inside its parent question region; option regions within one question may not overlap.
 
+## Canonical pixel bounds
+
+`formflow.regions.geometry` takes the actual canonical image size in
+`(width, height)` order. Every rectangle uses `(left, top, right, bottom)`.
+
+- `normalized_to_float_bounds` keeps fractional edge coordinates for homography estimation.
+- `normalized_to_pixel_bounds` rounds each absolute edge independently to the
+  nearest integer using Python's ties-to-even rule. Right and bottom are
+  exclusive, so a Pillow crop is `right - left` pixels wide and `bottom - top`
+  pixels high. Pillow draws rectangles with inclusive endpoints, so overlays
+  end at `(right - 1, bottom - 1)`.
+- `pixel_bounds_to_normalized` accepts integer edge selections in either drag
+  direction. Preserve full precision in the returned region. Integer selections
+  round-trip exactly at the same canonical size.
+
+For example, selecting from `(7, 4)` back to `(2, 1)` on a 10 × 5 page yields
+`(x=0.2, y=0.2, width=0.5, height=0.6)`. Cropping that region gives columns
+2 through 6 and rows 1 through 3. Invalid coordinates, out-of-page selections,
+and crops that collapse after rounding raise `ValueError`. No edges are clipped.
+
 ## Question definitions
 
 - `scale` uses exactly six ordered values, `1` through `6`, each with an explicit option region, and requires `selection: single`.
@@ -19,6 +39,16 @@ Templates use YAML schema version `1.1`. The questionnaire example is [`configs/
 The schema requires four uniquely identified ArUco markers with one marker at each corner, a supported dictionary, IDs within that dictionary's capacity, physical marker size, edge margin, quiet zone, and positive maximum reprojection error. Marker regions are derived in normalized page coordinates from the page size and physical layout. Question regions cannot overlap a marker or its quiet zone. A blank reference template may use an empty `questions` list. Phase 3 adds configured marker detection and canonical perspective alignment; question recognition remains out of scope. See [registration design and diagnostics](registration.md).
 
 ## Printable fiducial reference
+
+`edge_margin_mm` measures from each adjacent paper edge to the outer border of the
+printed ArUco square. Its side length is `marker_size_mm`. These are the corners
+detected by OpenCV and used for alignment. The white `quiet_zone_mm` surrounds
+that square on all sides. Changing it only changes the space reserved around
+the marker. The margin must cover the quiet zone and the four reserved areas
+must fit without overlap.
+
+On the gray 8 mm reference, the top-left marker spans 8–16 mm on both axes.
+Its 2 mm quiet zone extends the reserved area to 6–18 mm on both axes.
 
 [`reference_form.yaml`](../configs/templates/reference_form.yaml) is the source of truth for the original marker-only A4 reference. Its editable Word form and print-ready PDF use four 10 mm black markers with their outer edges 8 mm from the page edges, a 2 mm quiet zone, dictionary `DICT_4X4_50`, and IDs 10–13. The smaller gray comparison candidate is configured in [`gradimenti_pratica_2024_gray_8mm.yaml`](../configs/templates/gradimenti_pratica_2024_gray_8mm.yaml): 8 mm markers at the same corner offsets, gray level 96 (`#606060`), same dictionary and IDs. At 150 DPI an 8 mm marker spans about 47 pixels, and all four IDs were decoded from both provided scans after rendering at 150 DPI.
 

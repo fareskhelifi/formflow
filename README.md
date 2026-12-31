@@ -29,21 +29,27 @@ formflow/
 ├── README.md
 ├── pyproject.toml            # Package metadata and pytest configuration
 ├── configs/templates/        # YAML templates, reference DOCX/PDF, marker PNG assets, sample PDF
-├── docs/                     # Template authoring and PDF rendering documentation
+├── docs/                     # Templates, rendering, registration, and artifact policies
 ├── old-impl/                 # Preserved 2024 extraction scripts and legacy notes
 ├── results/                  # Local output from end-to-end PDF tests (Git-ignored)
 ├── src/
 │   └── formflow/
+│       ├── artifacts/         # Shared staging, publication, and cleanup
 │       ├── config/            # Typed models, loader, and schema validation
 │       ├── document/          # PDF rendering, ArUco registration, diagnostics, and artifacts
+│       ├── regions/           # Canonical coordinate conversions and crop bounds
 │       └── validation/        # Structured result/status model
 └── tests/
     ├── test_package.py       # Package import/version smoke test
-    ├── unit/                  # Configuration, diagnostic, and rendering tests
+    ├── unit/                  # Configuration, geometry, registration, and artifact tests
     ├── integration/           # Synthetic PDF rendering workflow tests
     ├── e2e/                   # Real sample and reference form PDF workflow tests
-    └── fixtures/scans/         # Place the 300 DPI physical reference scan here
+    └── fixtures/scans/        # Place the 300 DPI physical reference scan here
 ```
+
+See [canonical coordinates](docs/template-authoring.md#canonical-pixel-bounds) for
+rounding and crop conventions. See [diagnostic artifact storage](docs/artifact-lifecycle.md)
+for safe reruns and retention of review evidence.
 
 The package uses a `src/` layout. Preprocessing, recognition, calibration, and GUI modules remain out of scope. The blank marker reference form is defined by `configs/templates/reference_form.yaml`; its editable DOCX and print-ready PDF are in the same folder. Four 10 mm black ArUco markers sit 8 mm from the page edges, using `DICT_4X4_50` and IDs 10–13. The smaller 8 mm gray (#606060) candidate keeps the same corner placement and IDs: see `reference_form_v1_gray_8mm.pdf`, `Gradimenti_pratica_2024_marked_gray_8mm.docx`, and `gradimenti_pratica_2024_gray_8mm.yaml`. Both supplied scans (150 DPI and 300 DPI) retain all four configured IDs when rendered at 150 DPI. The 150 DPI sample also passes canonical alignment with a maximum marker reprojection error below the template's 4 px limit. This validates the sample geometry, not curved-page correction or broad scanner variability. The original `Gradimenti_pratica_2024_MODIFICATO.docx` is preserved. See [registration design and diagnostics](docs/registration.md) and [the print and scan instructions](docs/template-authoring.md#printable-fiducial-reference).
 
