@@ -26,7 +26,7 @@ def template_data() -> dict[str, object]:
 def test_example_yaml_loads_into_typed_models() -> None:
     template = load_template(EXAMPLE_PATH)
 
-    assert template.schema_version == "1.0"
+    assert template.schema_version == "1.1"
     assert template.page.page_count == 1
     assert template.questions[0].type is QuestionType.SCALE
     assert [option.value for option in template.questions[0].options] == [1, 2, 3, 4, 5, 6]
@@ -58,6 +58,17 @@ def test_example_yaml_loads_into_typed_models() -> None:
         (lambda data: data["template"]["registration"]["markers"][1].update(id=10), "marker IDs must be unique"),
         (lambda data: data["template"]["registration"]["markers"][1].update(corner="top_left"), "define each corner exactly once"),
         (lambda data: data["template"]["registration"]["markers"].pop(), "exactly four corner markers"),
+        (lambda data: data["template"]["registration"].update(dictionary="DICT_4X4_5000"), "unsupported ArUco dictionary"),
+        (lambda data: data["template"]["registration"]["markers"][0].update(id=50), "outside dictionary DICT_4X4_50 ID range"),
+        (lambda data: data["template"]["registration"].update(edge_margin_mm=4), "at least quiet_zone_mm"),
+        (lambda data: data["template"]["registration"].update(marker_size_mm=100), "do not fit at all four page corners"),
+        (
+            lambda data: (
+                data["template"]["questions"][0]["region"].update(y=0.1, height=0.1),
+                [option["region"].update(y=0.12) for option in data["template"]["questions"][0]["options"]],
+            ),
+            "overlaps marker 10 or its 5 mm quiet zone",
+        ),
         pytest.param(
             lambda data: data["template"]["questions"][1]["options"][1]["region"].update(y=0.32),
             "regions for 'A' and 'B' overlap",
@@ -92,3 +103,25 @@ def test_region_rejects_non_finite_coordinates(template_data: dict[str, object])
 
     with pytest.raises(TemplateValidationError, match="finite number"):
         parse_template(template_data)
+
+
+def test_marker_positions_are_derived_from_page_size_and_margin(template_data: dict[str, object]) -> None:
+    template = parse_template(template_data)
+    top_left, top_right, bottom_right, bottom_left = template.registration.markers
+
+    assert top_left.corner == "top_left"
+    assert top_left.region.x == pytest.approx(20 / 210)
+    assert top_left.region.y == pytest.approx(20 / 297)
+    assert top_left.region.width == pytest.approx(18 / 210)
+    assert top_left.region.height == pytest.approx(18 / 297)
+    assert top_right.region.x + top_right.region.width == pytest.approx(1 - 20 / 210)
+    assert bottom_right.region.y + bottom_right.region.height == pytest.approx(1 - 20 / 297)
+    assert bottom_left.region.x == pytest.approx(20 / 210)
+
+
+def test_blank_reference_template_can_have_no_questions(template_data: dict[str, object]) -> None:
+    template_data["template"]["questions"] = []
+
+    template = parse_template(template_data)
+
+    assert template.questions == ()

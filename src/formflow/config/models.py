@@ -44,10 +44,11 @@ class PageDefinition:
 
 @dataclass(frozen=True)
 class Marker:
-    """Configured fiducial marker identity and canonical corner."""
+    """Configured fiducial identity and expected normalized page region."""
 
     id: int
     corner: str
+    region: Region
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,9 @@ class RegistrationSettings:
 
     method: str
     dictionary: str
+    marker_size_mm: float
+    edge_margin_mm: float
+    quiet_zone_mm: float
     markers: tuple[Marker, ...]
     max_reprojection_error_px: float
 

@@ -52,7 +52,7 @@ def test_artifact_writer_refuses_to_overwrite_previous_run(sample_pdf: Path, tmp
     original_report = (output_dir / "render_diagnostics.json").read_bytes()
 
     try:
-        writer.write(document, output_dir)
+        writer.write(document, output_dir, overwrite=False)
     except FileExistsError as error:
         assert "Refusing to overwrite" in str(error)
     else:

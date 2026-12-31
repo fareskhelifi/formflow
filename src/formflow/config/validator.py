@@ -19,10 +19,14 @@ from formflow.config.models import (
     Template,
 )
 
-SUPPORTED_SCHEMA_VERSION = "1.0"
+SUPPORTED_SCHEMA_VERSION = "1.1"
 _COORDINATE_SYSTEM = "normalized_top_left"
 _CORNERS = ("top_left", "top_right", "bottom_right", "bottom_left")
 _TOP_LEVEL_KEYS = {"schema_version", "template"}
+_ARUCO_DICTIONARIES = {
+    **{f"DICT_{grid}X{grid}_{size}": size for grid in range(4, 8) for size in (50, 100, 250, 1000)},
+    "DICT_ARUCO_ORIGINAL": 1024,
+}
 
 class TemplateValidationError(ValueError):
     """Raised when template input does not satisfy the supported schema."""
@@ -44,13 +48,12 @@ def parse_template(data: object) -> Template:
     template_id = _identifier(_required(raw_template, "id", "template"), "template.id")
     template_version = _string(_required(raw_template, "version", "template"), "template.version")
     page = _parse_page(_required(raw_template, "page", "template"))
-    registration = _parse_registration(_required(raw_template, "registration", "template"))
+    registration = _parse_registration(_required(raw_template, "registration", "template"), page)
     raw_questions = _sequence(_required(raw_template, "questions", "template"), "template.questions")
-    if not raw_questions:
-        raise TemplateValidationError("template.questions: at least one question is required")
     questions = tuple(_parse_question(item, index, page.page_count) for index, item in enumerate(raw_questions))
     _check_question_ids(questions)
     _check_question_region_overlaps(questions)
+    _check_question_regions_avoid_markers(questions, registration, page)
     return Template(schema_version, template_id, template_version, page, registration, questions)
 
 
@@ -76,14 +79,31 @@ def _parse_page(value: object) -> PageDefinition:
     return PageDefinition(width_mm, height_mm, width_px, height_px, page_count, dpi, coordinate_system)
 
 
-def _parse_registration(value: object) -> RegistrationSettings:
+def _parse_registration(value: object, page: PageDefinition) -> RegistrationSettings:
     path = "template.registration"
     raw = _mapping(value, path)
-    _keys(raw, {"method", "dictionary", "markers", "max_reprojection_error_px"}, path)
+    _keys(
+        raw,
+        {
+            "method", "dictionary", "marker_size_mm", "edge_margin_mm", "quiet_zone_mm",
+            "markers", "max_reprojection_error_px",
+        },
+        path,
+    )
     method = _string(_required(raw, "method", path), f"{path}.method")
     if method != "aruco":
         raise TemplateValidationError(f"{path}.method: unsupported method {method!r}; supported method is 'aruco'")
     dictionary = _string(_required(raw, "dictionary", path), f"{path}.dictionary")
+    if dictionary not in _ARUCO_DICTIONARIES:
+        supported = ", ".join(_ARUCO_DICTIONARIES)
+        raise TemplateValidationError(f"{path}.dictionary: unsupported ArUco dictionary {dictionary!r}; supported: {supported}")
+    marker_size_mm = _positive_number(_required(raw, "marker_size_mm", path), f"{path}.marker_size_mm")
+    edge_margin_mm = _positive_number(_required(raw, "edge_margin_mm", path), f"{path}.edge_margin_mm")
+    quiet_zone_mm = _positive_number(_required(raw, "quiet_zone_mm", path), f"{path}.quiet_zone_mm")
+    if edge_margin_mm < quiet_zone_mm:
+        raise TemplateValidationError(f"{path}.edge_margin_mm: must be at least quiet_zone_mm")
+    if 2 * (edge_margin_mm + marker_size_mm + quiet_zone_mm) > min(page.width_mm, page.height_mm):
+        raise TemplateValidationError(f"{path}: markers and quiet zones do not fit at all four page corners")
     markers_raw = _sequence(_required(raw, "markers", path), f"{path}.markers")
     if len(markers_raw) != 4:
         raise TemplateValidationError(f"{path}.markers: exactly four corner markers are required")
@@ -93,16 +113,25 @@ def _parse_registration(value: object) -> RegistrationSettings:
         marker = _mapping(marker_value, marker_path)
         _keys(marker, {"id", "corner"}, marker_path)
         marker_id = _nonnegative_integer(_required(marker, "id", marker_path), f"{marker_path}.id")
+        if marker_id >= _ARUCO_DICTIONARIES[dictionary]:
+            raise TemplateValidationError(
+                f"{marker_path}.id: {marker_id} is outside dictionary {dictionary} ID range "
+                f"0..{_ARUCO_DICTIONARIES[dictionary] - 1}"
+            )
         corner = _string(_required(marker, "corner", marker_path), f"{marker_path}.corner")
         if corner not in _CORNERS:
             raise TemplateValidationError(f"{marker_path}.corner: expected one of {', '.join(_CORNERS)}")
-        markers.append(Marker(marker_id, corner))
+        markers.append(
+            Marker(marker_id, corner, _marker_region(corner, page, marker_size_mm, edge_margin_mm))
+        )
     if len({marker.id for marker in markers}) != 4:
         raise TemplateValidationError(f"{path}.markers: marker IDs must be unique")
     if {marker.corner for marker in markers} != set(_CORNERS):
         raise TemplateValidationError(f"{path}.markers: define each corner exactly once")
     error = _positive_number(_required(raw, "max_reprojection_error_px", path), f"{path}.max_reprojection_error_px")
-    return RegistrationSettings(method, dictionary, tuple(markers), error)
+    return RegistrationSettings(
+        method, dictionary, marker_size_mm, edge_margin_mm, quiet_zone_mm, tuple(markers), error
+    )
 
 
 def _parse_question(value: object, index: int, page_count: int) -> Question:
@@ -242,6 +271,38 @@ def _check_question_region_overlaps(questions: tuple[Question, ...]) -> None:
                 raise TemplateValidationError(
                     f"template.questions: regions for {previous.id!r} and {current.id!r} overlap on page {current.page}"
                 )
+
+
+def _check_question_regions_avoid_markers(
+    questions: tuple[Question, ...], registration: RegistrationSettings, page: PageDefinition
+) -> None:
+    quiet_x = registration.quiet_zone_mm / page.width_mm
+    quiet_y = registration.quiet_zone_mm / page.height_mm
+    for question in questions:
+        for marker in registration.markers:
+            safe_region = Region(
+                marker.region.x - quiet_x,
+                marker.region.y - quiet_y,
+                marker.region.width + 2 * quiet_x,
+                marker.region.height + 2 * quiet_y,
+            )
+            if _overlaps(question.region, safe_region):
+                raise TemplateValidationError(
+                    f"template.questions[{question.id!r}].region overlaps marker {marker.id} "
+                    f"or its {registration.quiet_zone_mm:g} mm quiet zone"
+                )
+
+
+def _marker_region(corner: str, page: PageDefinition, size_mm: float, margin_mm: float) -> Region:
+    """Derive a square physical marker's normalized region from its corner."""
+    x_mm = margin_mm if corner.endswith("left") else page.width_mm - margin_mm - size_mm
+    y_mm = margin_mm if corner.startswith("top") else page.height_mm - margin_mm - size_mm
+    return Region(
+        x=x_mm / page.width_mm,
+        y=y_mm / page.height_mm,
+        width=size_mm / page.width_mm,
+        height=size_mm / page.height_mm,
+    )
 
 
 def _check_option_overlaps(options: tuple[Option, ...], question_path: str) -> None:

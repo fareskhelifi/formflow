@@ -12,22 +12,28 @@ from formflow.document import ImageArtifactWriter, PdfRenderer
 
 
 PROJECT_ROOT = Path(__file__).parents[2]
-SAMPLE_PDFS = tuple(sorted((PROJECT_ROOT / "configs" / "templates").glob("*.pdf")))
+TEMPLATE_PDFS = tuple((path, 150) for path in sorted((PROJECT_ROOT / "configs" / "templates").glob("*.pdf")))
+SCANNED_PDFS = tuple((path, 300) for path in sorted((PROJECT_ROOT / "tests" / "fixtures" / "scans").glob("*.pdf")))
+SAMPLE_PDFS = TEMPLATE_PDFS + SCANNED_PDFS
 pytestmark = pytest.mark.e2e
 
 
-@pytest.mark.parametrize("pdf_path", SAMPLE_PDFS, ids=lambda path: Path(path).stem)
-def test_real_template_pdf_renders_pages_and_diagnostics(pdf_path: Path) -> None:
+@pytest.mark.parametrize(
+    "pdf_path,dpi",
+    SAMPLE_PDFS,
+    ids=[f"{path.stem}_{dpi}dpi" for path, dpi in SAMPLE_PDFS],
+)
+def test_real_template_pdf_renders_pages_and_diagnostics(pdf_path: Path, dpi: int) -> None:
     source_digest_before = hashlib.sha256(pdf_path.read_bytes()).digest()
-    output_dir = PROJECT_ROOT / "results" / f"e2e_{_safe_name(pdf_path.stem)}_pdf_render"
+    output_dir = PROJECT_ROOT / "results" / f"e2e_{_safe_name(pdf_path.stem)}_pdf_render_{dpi}dpi"
 
-    rendered = PdfRenderer().render(pdf_path, dpi=150)
+    rendered = PdfRenderer().render(pdf_path, dpi=dpi)
     saved = ImageArtifactWriter().write(rendered, output_dir, overwrite=True)
     print(f"Saved {saved.page_count} pages to {output_dir}")
     assert saved.page_count > 0
     assert len(saved.pages) == saved.page_count
     assert all(page.diagnostics.width_px > 0 and page.diagnostics.height_px > 0 for page in saved.pages)
-    assert all(page.diagnostics.dpi == 150 for page in saved.pages)
+    assert all(page.diagnostics.dpi == dpi for page in saved.pages)
 
     report_path = output_dir / "render_diagnostics.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
