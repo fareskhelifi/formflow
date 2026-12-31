@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 
 from formflow.config.models import Template
 from formflow.document.registration import RegistrationResult
+from formflow.regions.geometry import normalized_to_pixel_bounds
 
 
 @dataclass(frozen=True)
@@ -40,17 +41,11 @@ class RegistrationDiagnosticsBuilder:
 
         canonical_overlay = result.registered_page.convert("RGB")
         draw = ImageDraw.Draw(canonical_overlay)
-        width = self._template.page.canonical_width_px
-        height = self._template.page.canonical_height_px
         for marker in self._template.registration.markers:
-            region = marker.region
-            bounds = (
-                round(region.x * width), round(region.y * height),
-                round((region.x + region.width) * width),
-                round((region.y + region.height) * height),
-            )
-            draw.rectangle(bounds, outline=(0, 180, 0), width=3)
-            draw.text((bounds[0] + 2, bounds[1] + 2), str(marker.id), fill=(255, 0, 0))
+            left, top, right, bottom = normalized_to_pixel_bounds(marker.region, canonical_overlay.size)
+            # Pillow draws both endpoints, while crop bounds exclude the far edges.
+            draw.rectangle((left, top, right - 1, bottom - 1), outline=(0, 180, 0), width=3)
+            draw.text((left + 2, top + 2), str(marker.id), fill=(255, 0, 0))
 
         target_height = canonical_overlay.height
         source_width = round(source_overlay.width * target_height / source_overlay.height)

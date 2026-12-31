@@ -16,8 +16,10 @@ from formflow.document import (
     RegistrationArtifactWriter,
     RegistrationDiagnosticsBuilder,
     RegistrationFailureReason,
+    RegistrationResult,
     RegistrationStatus,
 )
+from formflow.regions.geometry import normalized_to_pixel_bounds
 
 
 ROOT = Path(__file__).parents[2]
@@ -25,6 +27,26 @@ TEMPLATE = load_template(ROOT / "configs/templates/gradimenti_pratica_2024_gray_
 WIDTH = TEMPLATE.page.canonical_width_px
 HEIGHT = TEMPLATE.page.canonical_height_px
 ARUCO_DICTIONARY = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+
+
+def test_registration_uses_unrounded_canonical_corners() -> None:
+    observed = {marker.id: np.zeros((4, 2)) for marker in TEMPLATE.registration.markers}
+    _, targets = FiducialRegistrar(TEMPLATE)._correspondences(observed)
+
+    expected = [(x * WIDTH / 210, y * HEIGHT / 297) for x, y in ((8, 8), (16, 8), (16, 16), (8, 16))]
+    np.testing.assert_allclose(targets[:4], expected, rtol=0, atol=1e-5)
+
+
+def test_canonical_overlay_stays_within_crop_edges_and_preserves_input() -> None:
+    page = Image.new("RGB", (WIDTH, HEIGHT), "white")
+    result = RegistrationResult(RegistrationStatus.REGISTERED, (), page)
+    overlay = RegistrationDiagnosticsBuilder(TEMPLATE).build(page, result).canonical_overlay
+
+    assert overlay is not None
+    for inside, outside in [((188, 140), (189, 140)), ((140, 188), (140, 189))]:
+        assert overlay.getpixel(inside) == (0, 180, 0)
+        assert overlay.getpixel(outside) == (255, 255, 255)
+        assert page.getpixel(inside) == (255, 255, 255)
 
 
 @pytest.mark.parametrize("transform_kind", ["rotation", "scale_translation", "perspective"])
@@ -117,6 +139,22 @@ def test_collinear_marker_geometry_fails_safely() -> None:
 
     assert result.status is RegistrationStatus.REVIEW_REQUIRED
     assert result.failure_reason is RegistrationFailureReason.INVALID_MARKER_GEOMETRY
+    assert result.message == "Configured marker centers do not form a convex page quadrilateral."
+    assert result.registered_page is None
+
+
+def test_small_convex_marker_quadrilateral_fails_minimum_area_check() -> None:
+    image = np.full((HEIGHT, WIDTH), 255, dtype=np.uint8)
+    positions = ((900, 1200), (1200, 1200), (1200, 1500), (900, 1500))
+    for marker, (x, y) in zip(TEMPLATE.registration.markers, positions, strict=True):
+        image[y : y + 94, x : x + 94] = _marker_image(marker.id, 94)
+
+    result = FiducialRegistrar(TEMPLATE).register(Image.fromarray(image, mode="L"))
+
+    assert set(result.detected_marker_ids) == {10, 11, 12, 13}
+    assert result.status is RegistrationStatus.REVIEW_REQUIRED
+    assert result.failure_reason is RegistrationFailureReason.INVALID_MARKER_GEOMETRY
+    assert result.message == "Configured marker centers enclose less than 10% of the source image area."
     assert result.registered_page is None
 
 
@@ -134,11 +172,9 @@ def test_unusable_homography_fails_without_returning_a_warp(monkeypatch: pytest.
 def test_inconsistent_marker_orientation_exceeds_alignment_error_limit() -> None:
     image = _synthetic_page()
     marker = next(item for item in TEMPLATE.registration.markers if item.id == 10)
-    x, y = round(marker.region.x * WIDTH), round(marker.region.y * HEIGHT)
-    size = round(marker.region.width * WIDTH)
-    image[y : y + size, x : x + size] = cv2.rotate(
-        image[y : y + size, x : x + size], cv2.ROTATE_90_CLOCKWISE
-    )
+    left, top, right, bottom = normalized_to_pixel_bounds(marker.region, (WIDTH, HEIGHT))
+    patch = image[top:bottom, left:right]
+    patch[:] = cv2.rotate(patch, cv2.ROTATE_90_CLOCKWISE)
 
     result = FiducialRegistrar(TEMPLATE).register(Image.fromarray(image, mode="L"))
 
@@ -178,25 +214,22 @@ def test_registration_artifacts_remove_stale_success_images_after_failed_rerun(
 def _synthetic_page(*, replace_id: dict[int, int] | None = None) -> np.ndarray:
     image = np.full((HEIGHT, WIDTH), 255, dtype=np.uint8)
     for marker in TEMPLATE.registration.markers:
-        x = round(marker.region.x * WIDTH)
-        y = round(marker.region.y * HEIGHT)
-        size = round(marker.region.width * WIDTH)
+        left, top, right, bottom = normalized_to_pixel_bounds(marker.region, (WIDTH, HEIGHT))
         marker_id = (replace_id or {}).get(marker.id, marker.id)
-        image[y : y + size, x : x + size] = _marker_image(marker_id, size)
+        image[top:bottom, left:right] = _marker_image(marker_id, right - left, bottom - top)
     return image
 
 
-def _marker_image(marker_id: int, size: int) -> np.ndarray:
+def _marker_image(marker_id: int, width: int, height: int | None = None) -> np.ndarray:
     image = cv2.aruco.generateImageMarker(ARUCO_DICTIONARY, marker_id, 384, borderBits=1)
     image[image == 0] = 96
-    return cv2.resize(image, (size, size), interpolation=cv2.INTER_NEAREST)
+    return cv2.resize(image, (width, height or width), interpolation=cv2.INTER_NEAREST)
 
 
 def _erase_marker(image: np.ndarray, marker_id: int) -> None:
     marker = next(item for item in TEMPLATE.registration.markers if item.id == marker_id)
-    x, y = round(marker.region.x * WIDTH), round(marker.region.y * HEIGHT)
-    size = round(marker.region.width * WIDTH)
-    image[y : y + size, x : x + size] = 255
+    left, top, right, bottom = normalized_to_pixel_bounds(marker.region, (WIDTH, HEIGHT))
+    image[top:bottom, left:right] = 255
 
 
 def _transformation(kind: str) -> np.ndarray:

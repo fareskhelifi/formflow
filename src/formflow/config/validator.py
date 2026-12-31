@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from typing import Any
 
 from formflow.config.models import (
+    Calibration,
+    CalibrationStatus,
     Marker,
     Option,
     PageDefinition,
@@ -19,7 +22,7 @@ from formflow.config.models import (
     Template,
 )
 
-SUPPORTED_SCHEMA_VERSION = "1.1"
+SUPPORTED_SCHEMA_VERSIONS = ("1.1", "1.2")
 _COORDINATE_SYSTEM = "normalized_top_left"
 _CORNERS = ("top_left", "top_right", "bottom_right", "bottom_left")
 _TOP_LEVEL_KEYS = {"schema_version", "template"}
@@ -27,6 +30,7 @@ _ARUCO_DICTIONARIES = {
     **{f"DICT_{grid}X{grid}_{size}": size for grid in range(4, 8) for size in (50, 100, 250, 1000)},
     "DICT_ARUCO_ORIGINAL": 1024,
 }
+
 
 class TemplateValidationError(ValueError):
     """Raised when template input does not satisfy the supported schema."""
@@ -37,24 +41,50 @@ def parse_template(data: object) -> Template:
     root = _mapping(data, "root")
     _keys(root, _TOP_LEVEL_KEYS, "root")
     schema_version = _string(_required(root, "schema_version", "root"), "schema_version")
-    if schema_version != SUPPORTED_SCHEMA_VERSION:
+    if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         raise TemplateValidationError(
             f"schema_version: unsupported version {schema_version!r}; "
-            f"supported version is {SUPPORTED_SCHEMA_VERSION!r}"
+            f"supported versions are {', '.join(SUPPORTED_SCHEMA_VERSIONS)}"
         )
 
     raw_template = _mapping(_required(root, "template", "root"), "template")
-    _keys(raw_template, {"id", "version", "page", "registration", "questions"}, "template")
+    fields = {"id", "version", "page", "registration", "questions"}
+    if schema_version == "1.2":
+        fields.add("calibration")
+    _keys(raw_template, fields, "template")
+    calibration = _parse_calibration(raw_template["calibration"]) if schema_version == "1.2" else None
     template_id = _identifier(_required(raw_template, "id", "template"), "template.id")
     template_version = _string(_required(raw_template, "version", "template"), "template.version")
     page = _parse_page(_required(raw_template, "page", "template"))
     registration = _parse_registration(_required(raw_template, "registration", "template"), page)
     raw_questions = _sequence(_required(raw_template, "questions", "template"), "template.questions")
-    questions = tuple(_parse_question(item, index, page.page_count) for index, item in enumerate(raw_questions))
+    questions = tuple(
+        _parse_question(item, index, page.page_count, schema_version)
+        for index, item in enumerate(raw_questions)
+    )
     _check_question_ids(questions)
     _check_question_region_overlaps(questions)
     _check_question_regions_avoid_markers(questions, registration, page)
-    return Template(schema_version, template_id, template_version, page, registration, questions)
+    return Template(schema_version, template_id, template_version, page, registration, questions, calibration)
+
+
+def _parse_calibration(value: object) -> Calibration:
+    path = "template.calibration"
+    raw = _mapping(value, path)
+    _keys(raw, {"status", "source_rendering_dpi"}, path, {"layout_fingerprint"})
+    try:
+        status = CalibrationStatus(raw["status"])
+    except ValueError as error:
+        raise TemplateValidationError(f"{path}.status: expected 'draft' or 'confirmed'") from error
+    dpi = _positive_integer(raw["source_rendering_dpi"], f"{path}.source_rendering_dpi")
+    fingerprint = None
+    if status is CalibrationStatus.CONFIRMED:
+        fingerprint = _string(_required(raw, "layout_fingerprint", path), f"{path}.layout_fingerprint")
+        if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            raise TemplateValidationError(f"{path}.layout_fingerprint: expected a lowercase SHA-256 digest")
+    elif "layout_fingerprint" in raw:
+        raise TemplateValidationError(f"{path}.layout_fingerprint: remove the fingerprint from a draft")
+    return Calibration(status, dpi, fingerprint)
 
 
 def _parse_page(value: object) -> PageDefinition:
@@ -134,7 +164,7 @@ def _parse_registration(value: object, page: PageDefinition) -> RegistrationSett
     )
 
 
-def _parse_question(value: object, index: int, page_count: int) -> Question:
+def _parse_question(value: object, index: int, page_count: int, schema_version: str) -> Question:
     path = f"template.questions[{index}]"
     raw = _mapping(value, path)
     _keys(raw, {"id", "type", "page", "region"}, path, {"options", "selection", "recognition"})
@@ -176,7 +206,11 @@ def _parse_question(value: object, index: int, page_count: int) -> Question:
             raise TemplateValidationError(f"{path}.selection: required for {question_type.value} questions")
         if question_type is QuestionType.SCALE and selection is not SelectionMode.SINGLE:
             raise TemplateValidationError(f"{path}.selection: scale questions require 'single'")
-        if question_type is QuestionType.MULTIPLE_CHOICE and selection is not SelectionMode.MULTIPLE:
+        if (
+            schema_version == "1.1"
+            and question_type is QuestionType.MULTIPLE_CHOICE
+            and selection is not SelectionMode.MULTIPLE
+        ):
             raise TemplateValidationError(f"{path}.selection: multiple-choice questions require 'multiple'")
     elif "options" in raw or "selection" in raw:
         raise TemplateValidationError(f"{path}: handwritten questions cannot define options or selection")
@@ -217,9 +251,12 @@ def _parse_region(value: object, path: str) -> Region:
     y = _number(_required(raw, "y", path), f"{path}.y")
     width = _positive_number(_required(raw, "width", path), f"{path}.width")
     height = _positive_number(_required(raw, "height", path), f"{path}.height")
-    if x < 0 or y < 0 or x + width > 1 or y + height > 1:
-        raise TemplateValidationError(f"{path}: normalized region must fit within page bounds [0, 1]")
-    return Region(x, y, width, height)
+    region = Region(x, y, width, height)
+    try:
+        region.validate()
+    except ValueError as error:
+        raise TemplateValidationError(f"{path}: {error}") from error
+    return region
 
 
 def _parse_recognition(value: object, path: str) -> RecognitionSettings | None:
@@ -267,7 +304,7 @@ def _check_question_ids(questions: tuple[Question, ...]) -> None:
 def _check_question_region_overlaps(questions: tuple[Question, ...]) -> None:
     for index, current in enumerate(questions):
         for previous in questions[:index]:
-            if current.page == previous.page and _overlaps(current.region, previous.region):
+            if current.page == previous.page and current.region.overlaps(previous.region):
                 raise TemplateValidationError(
                     f"template.questions: regions for {previous.id!r} and {current.id!r} overlap on page {current.page}"
                 )
@@ -276,17 +313,10 @@ def _check_question_region_overlaps(questions: tuple[Question, ...]) -> None:
 def _check_question_regions_avoid_markers(
     questions: tuple[Question, ...], registration: RegistrationSettings, page: PageDefinition
 ) -> None:
-    quiet_x = registration.quiet_zone_mm / page.width_mm
-    quiet_y = registration.quiet_zone_mm / page.height_mm
     for question in questions:
         for marker in registration.markers:
-            safe_region = Region(
-                marker.region.x - quiet_x,
-                marker.region.y - quiet_y,
-                marker.region.width + 2 * quiet_x,
-                marker.region.height + 2 * quiet_y,
-            )
-            if _overlaps(question.region, safe_region):
+            safe_region = registration.protected_region(marker, page)
+            if question.region.overlaps(safe_region):
                 raise TemplateValidationError(
                     f"template.questions[{question.id!r}].region overlaps marker {marker.id} "
                     f"or its {registration.quiet_zone_mm:g} mm quiet zone"
@@ -294,7 +324,7 @@ def _check_question_regions_avoid_markers(
 
 
 def _marker_region(corner: str, page: PageDefinition, size_mm: float, margin_mm: float) -> Region:
-    """Derive a square physical marker's normalized region from its corner."""
+    """Measure from the page edge to the printed marker, excluding its quiet zone."""
     x_mm = margin_mm if corner.endswith("left") else page.width_mm - margin_mm - size_mm
     y_mm = margin_mm if corner.startswith("top") else page.height_mm - margin_mm - size_mm
     return Region(
@@ -308,7 +338,7 @@ def _marker_region(corner: str, page: PageDefinition, size_mm: float, margin_mm:
 def _check_option_overlaps(options: tuple[Option, ...], question_path: str) -> None:
     for index, current in enumerate(options):
         for previous in options[:index]:
-            if _overlaps(current.region, previous.region):
+            if current.region.overlaps(previous.region):
                 raise TemplateValidationError(
                     f"{question_path}.options: regions for {previous.id!r} and {current.id!r} overlap"
                 )
@@ -319,13 +349,6 @@ def _contains(outer: Region, inner: Region) -> bool:
         inner.x >= outer.x and inner.y >= outer.y
         and inner.x + inner.width <= outer.x + outer.width
         and inner.y + inner.height <= outer.y + outer.height
-    )
-
-
-def _overlaps(first: Region, second: Region) -> bool:
-    return (
-        first.x < second.x + second.width and second.x < first.x + first.width
-        and first.y < second.y + second.height and second.y < first.y + first.height
     )
 
 
