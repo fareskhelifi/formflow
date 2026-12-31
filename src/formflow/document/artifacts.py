@@ -11,7 +11,15 @@ from formflow.document.models import RenderedDocument
 
 
 class ImageArtifactWriter:
-    """Persist rendered pages, refusing replacement unless explicitly requested."""
+    """Persist rendered pages, refusing replacement unless explicitly requested.
+
+        1. Create the destination and calculate output paths.
+        2. Check for collisions and existing files.
+        3. Stage PNGs and the diagnostics report.
+        4. Publish the staged files to their final locations.
+        5. Remove obsolete previously owned artifacts.
+        6. Create a new RenderedDocument whose pages have their artifact_path populated.
+    """
 
     def write(
         self,
@@ -58,7 +66,10 @@ class ImageArtifactWriter:
                 if overwrite:
                     os.replace(staged_path, final_path)
                 else:
-                    os.link(staged_path, final_path)
+                    # The staging directory is inside the destination, so rename is
+                    # atomic on the same volume and preserves exclusive creation
+                    # semantics without requiring filesystem hard-link support.
+                    os.rename(staged_path, final_path)
 
         current_names = {path.name for path in image_paths}
         for stale_name in previously_owned - current_names:

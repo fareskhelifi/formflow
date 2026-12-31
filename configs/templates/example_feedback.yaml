@@ -1,4 +1,4 @@
-schema_version: "1.0"
+schema_version: "1.1"
 template:
   id: training_feedback
   version: "1.0"
@@ -13,6 +13,9 @@ template:
   registration:
     method: aruco
     dictionary: DICT_4X4_50
+    marker_size_mm: 18
+    edge_margin_mm: 20
+    quiet_zone_mm: 5
     markers:
       - { id: 10, corner: top_left }
       - { id: 11, corner: top_right }
