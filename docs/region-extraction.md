@@ -65,8 +65,62 @@ All [pixel bounds](template-authoring.md#canonical-pixel-bounds) refer to the
 full canonical page. Right and bottom are exclusive. Each crop is a separate
 Pillow image in the original mode. Editing an option image leaves its parent
 question and the registered page intact. The extractor retains no page images
-between calls. The current PDF renderer still holds the rendered document in
-memory, so release unneeded results as processing proceeds.
+between calls. Use [page-by-page rendering](pdf-rendering.md#page-by-page-rendering)
+when the whole document is unnecessary.
+
+## Optional previews and crop files
+
+The following example assumes a confirmed template and a dedicated, reusable
+debug directory for one document. Use the same page index and registration
+for the preview and the extraction.
+
+```python
+from contextlib import closing
+from formflow.document import FiducialRegistrar, PdfRenderer
+from formflow.regions.artifacts import RegionArtifactWriter
+from formflow.regions.extractor import RegionExtractor
+from formflow.regions.preview import RegionPreviewBuilder
+
+
+def save_diagnostics(template, pdf_path, debug_dir):
+    registrar = FiducialRegistrar(template)
+    extractor = RegionExtractor(template)
+    previews = RegionPreviewBuilder(template)
+    writer = RegionArtifactWriter()
+    with closing(PdfRenderer().iter_pages(pdf_path, dpi=150)) as pages:
+        for page in pages:
+            registration = registrar.register(page.image)
+            result = extractor.extract_page(registration, page_index=page.page_index)
+            preview = previews.build(registration, page.page_index) if result.succeeded else None
+            writer.write(result, debug_dir, preview=preview, overwrite=True)
+```
+
+The builder draws on an RGB copy of the clean canonical image and accepts
+validated drafts as well as confirmed templates. It requires successful
+registration and matching canonical dimensions. The extractor continues
+to require confirmation. Question IDs appear above their outlines and
+option IDs below their boxes. Short IDs work best on tightly spaced forms.
+
+| Region | Outline |
+| --- | --- |
+| Scale | Blue |
+| Multiple choice | Purple |
+| Handwriting | Orange |
+| Option | Green |
+| Marker and quiet zone | Dashed gray |
+| Selected | Cyan |
+| Flagged invalid | Red |
+
+Use `selected=("Q1", None)` for a question or `selected=("Q1", "1")` for
+an option. The caller can supply `invalid={("Q2", "A")}` to highlight a
+specific region. Invalid highlights take priority over selection. These
+are display hints, independent of validation and recognition.
+
+Omit the builder call and the `preview` argument to skip annotated images.
+Set `include_questions=False` or `include_options=False` to skip those
+PNGs. With both disabled and no preview, the writer saves only JSON.
+Skip the writer altogether for in-memory processing. See
+[artifact storage and review protection](artifact-lifecycle.md#extraction-diagnostics).
 
 ## Failure handling
 

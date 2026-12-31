@@ -1,5 +1,6 @@
 """Render PDF pages to images at a controlled resolution."""
 
+from collections.abc import Generator
 from pathlib import Path
 
 import fitz
@@ -19,7 +20,7 @@ class PdfRenderError(RuntimeError):
 
 
 class PdfRenderer:
-    """Render all pages of a PDF and attach diagnostics to each raster."""
+    """Render a PDF one page at a time or collect all pages with diagnostics."""
 
     def __init__(self, diagnostics: ImageDiagnostics | None = None) -> None:
         self._diagnostics = diagnostics or ImageDiagnostics()
@@ -43,6 +44,21 @@ class PdfRenderer:
             OSError: If the input file cannot be opened.
             PdfRenderError: If the file is invalid, encrypted, or has no pages.
         """
+        pages = tuple(self.iter_pages(pdf_path, dpi=dpi, color_mode=color_mode))
+        return RenderedDocument(source_path=Path(pdf_path), page_count=len(pages), pages=pages)
+
+    def iter_pages(
+        self,
+        pdf_path: str | Path,
+        *,
+        dpi: int = 300,
+        color_mode: ColorMode = ColorMode.RGB,
+    ) -> Generator[RenderedPage, None, None]:
+        """Yield independent pages on demand. Close the generator if stopping early.
+
+        Validation and opening happen on first iteration. The PDF closes when
+        iteration completes, rendering raises, or the generator is closed.
+        """
         options = RenderOptions(dpi=dpi, color_mode=color_mode)
         source_path = Path(pdf_path)
         if not source_path.exists():
@@ -63,12 +79,8 @@ class PdfRenderer:
             if page_count == 0:
                 raise PdfRenderError(f"PDF contains no pages: {source_path}")
 
-            pages = tuple(
-                self._render_page(pdf_document.load_page(page_index), page_index, options, source_path)
-                for page_index in range(page_count)
-            )
-
-        return RenderedDocument(source_path=source_path, page_count=page_count, pages=pages)
+            for page_index in range(page_count):
+                yield self._render_page(pdf_document.load_page(page_index), page_index, options, source_path)
 
     def _render_page(
         self,

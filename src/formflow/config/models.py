@@ -90,6 +90,17 @@ class RegistrationSettings:
     markers: tuple[Marker, ...]
     max_reprojection_error_px: float
 
+    def protected_region(self, marker: Marker, page: PageDefinition) -> Region:
+        """Return the printed marker and its surrounding quiet zone."""
+        quiet_x = self.quiet_zone_mm / page.width_mm
+        quiet_y = self.quiet_zone_mm / page.height_mm
+        return Region(
+            marker.region.x - quiet_x,
+            marker.region.y - quiet_y,
+            marker.region.width + 2 * quiet_x,
+            marker.region.height + 2 * quiet_y,
+        )
+
 
 @dataclass(frozen=True)
 class Option:

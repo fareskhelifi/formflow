@@ -313,16 +313,9 @@ def _check_question_region_overlaps(questions: tuple[Question, ...]) -> None:
 def _check_question_regions_avoid_markers(
     questions: tuple[Question, ...], registration: RegistrationSettings, page: PageDefinition
 ) -> None:
-    quiet_x = registration.quiet_zone_mm / page.width_mm
-    quiet_y = registration.quiet_zone_mm / page.height_mm
     for question in questions:
         for marker in registration.markers:
-            safe_region = Region(
-                marker.region.x - quiet_x,
-                marker.region.y - quiet_y,
-                marker.region.width + 2 * quiet_x,
-                marker.region.height + 2 * quiet_y,
-            )
+            safe_region = registration.protected_region(marker, page)
             if _overlaps(question.region, safe_region):
                 raise TemplateValidationError(
                     f"template.questions[{question.id!r}].region overlaps marker {marker.id} "

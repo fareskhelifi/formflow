@@ -1,6 +1,6 @@
 # FormFlow
 
-FormFlow renders scanned feedback questionnaires, aligns pages using ArUco markers, and extracts question and option images in memory from a confirmed YAML template. It supports template validation, safe saving, and registration diagnostics. Interactive calibration, answer recognition, and export are planned for later increments.
+FormFlow renders scanned feedback questionnaires one page at a time, aligns pages using ArUco markers, and extracts question and option images in memory from a confirmed YAML template. Annotated previews, saved crops, and diagnostic reports are optional. Interactive calibration, answer recognition, and export are planned for later increments.
 
 ## Environment setup
 
@@ -37,13 +37,13 @@ formflow/
 │       ├── artifacts/         # Shared staging, publication, and cleanup
 │       ├── config/            # Template validation, readiness, and safe YAML persistence
 │       ├── document/          # PDF rendering, ArUco registration, diagnostics, and artifacts
-│       ├── regions/           # Canonical geometry and in-memory region extraction
+│       ├── regions/           # Geometry, extraction, previews, and optional artifacts
 │       └── validation/        # Structured result/status model
 └── tests/
     ├── test_package.py       # Package import/version smoke test
     ├── unit/                  # Configuration, geometry, registration, and artifact tests
     ├── integration/           # PDF workflows, calibrated YAML round trips, and extraction
-    ├── e2e/                   # Real sample and reference form PDF workflow tests
+    ├── e2e/                   # Real scans and synthetic questionnaire workflows
     └── fixtures/scans/        # Place the 300 DPI physical reference scan here
 ```
 
@@ -68,6 +68,12 @@ registration result to `RegionExtractor`. It returns independent Pillow images
 for every configured question and option on one page. No artifact writer is required.
 The [two-page integration test](tests/integration/test_region_extraction.py)
 demonstrates the workflow with a synthetic PDF and a confirmed template.
+
+Use [page-by-page rendering](docs/pdf-rendering.md#page-by-page-rendering) to
+avoid retaining an entire document's rasters. The [preview and crop example](docs/region-extraction.md#optional-previews-and-crop-files)
+shows how to save selected diagnostics. The synthetic 150 DPI test writes
+two page previews, clean crops, and per-page JSON reports in
+`results/e2e_synthetic_region_artifacts_150dpi/`.
 
 ## Running tests
 
@@ -108,6 +114,9 @@ python -m pytest tests/e2e/test_gray_8mm_scanned_marker_workflow.py -v
 
 # Test marker detection and canonical alignment on the 150 DPI scan
 python -m pytest tests/e2e/test_gray_8mm_registered_scan.py -v
+
+# Inspect the two-page synthetic form, previews, and clean crops
+python -m pytest tests/e2e/test_streaming_region_artifacts.py -v
 ```
 
 Rebuild the reduced reference markers and reference form after changing their validated template:
